@@ -139,7 +139,7 @@ class AppTranslations {
       },
       'confirm_print': {
         'ar': 'تأكيد الطباعة',
-        'fr': 'Confirmer l\'impression',
+        'fr': "Confirmer l'impression",
         'en': 'Confirm Print',
       },
       'edit_section': {
@@ -244,7 +244,6 @@ class _MainLabPresentationState extends State<MainLabPresentation> {
     _loadDataFromStorage();
   }
 
-  // تحميل البيانات المحفوظة من ذاكرة الجهاز أو تهيئة البيانات الافتراضية
   Future<void> _loadDataFromStorage() async {
     final prefs = await SharedPreferences.getInstance();
     final String? savedJson = prefs.getString('lab_gp_iso9001_data');
@@ -264,7 +263,6 @@ class _MainLabPresentationState extends State<MainLabPresentation> {
     }
   }
 
-  // حفظ جميع التعديلات والوثائق في ذاكرة الجهاز الدائمة
   Future<void> _saveDataToStorage() async {
     final prefs = await SharedPreferences.getInstance();
     final String encoded = jsonEncode(_sections.map((e) => e.toJson()).toList());
@@ -310,3 +308,6 @@ class _MainLabPresentationState extends State<MainLabPresentation> {
       ),
       LabSection(
         id: 'engineers',
+        title: {
+          'ar': 'فضاء المهندسين (ISO 9001)',
+          'fr': 'Espace Ingénieurs (ISO 9001)',
