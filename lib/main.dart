@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const ProcessEngineeringLabApp());
 
@@ -11,10 +13,24 @@ class ProcessEngineeringLabApp extends StatefulWidget {
 }
 
 class _ProcessEngineeringLabAppState extends State<ProcessEngineeringLabApp> {
-  // اللغة الافتراضية: 'ar' للعربية، 'fr' للفرنسية، 'en' للإنجليزية
   String _currentLang = 'ar';
 
-  void _changeLanguage(String lang) {
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedLanguage();
+  }
+
+  Future<void> _loadSavedLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _currentLang = prefs.getString('app_lang') ?? 'ar';
+    });
+  }
+
+  Future<void> _changeLanguage(String lang) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('app_lang', lang);
     setState(() {
       _currentLang = lang;
     });
@@ -48,7 +64,6 @@ class _ProcessEngineeringLabAppState extends State<ProcessEngineeringLabApp> {
   }
 }
 
-// قاموس الترجمة المعتمد في مخابر هندسة الطرائق
 class AppTranslations {
   static String t(String key, String lang) {
     const Map<String, Map<String, String>> dictionary = {
@@ -61,6 +76,16 @@ class AppTranslations {
         'ar': 'فهرس مخابر هندسة الطرائق',
         'fr': 'Index des Laboratoires GP',
         'en': 'Process Eng. Labs Index',
+      },
+      'search_hint': {
+        'ar': 'ابحث عن مادة، آلة، مخبر أو وثيقة...',
+        'fr': 'Rechercher produit, appareil, labo...',
+        'en': 'Search chemical, instrument, lab...',
+      },
+      'no_results': {
+        'ar': 'لا توجد نتائج مطابقة لبحثك.',
+        'fr': 'Aucun résultat trouvé.',
+        'en': 'No matching results found.',
       },
       'slide': {'ar': 'الشريحة', 'fr': 'Diapositive', 'en': 'Slide'},
       'of': {'ar': 'من', 'fr': 'sur', 'en': 'of'},
@@ -94,8 +119,14 @@ class AppTranslations {
       'copy': {'ar': 'نسخ', 'fr': 'Copier', 'en': 'Copy'},
       'print': {'ar': 'طباعة', 'fr': 'Imprimer', 'en': 'Print'},
       'edit': {'ar': 'تعديل', 'fr': 'Modifier', 'en': 'Edit'},
+      'delete': {'ar': 'حذف', 'fr': 'Supprimer', 'en': 'Delete'},
       'save': {'ar': 'حفظ', 'fr': 'Enregistrer', 'en': 'Save'},
       'cancel': {'ar': 'إلغاء', 'fr': 'Annuler', 'en': 'Cancel'},
+      'saved_msg': {
+        'ar': 'تم الحفظ في ذاكرة الجهاز بنجاح!',
+        'fr': 'Enregistré dans la mémoire avec succès !',
+        'en': 'Saved to device storage successfully!',
+      },
       'copied_msg': {
         'ar': 'تم نسخ بيانات الوثيقة بنجاح!',
         'fr': 'Données copiées avec succès !',
@@ -121,7 +152,6 @@ class AppTranslations {
   }
 }
 
-// نموذج الوثيقة متعددة اللغات
 class LabDocumentItem {
   Map<String, String> title;
   Map<String, String> subtitle;
@@ -134,23 +164,58 @@ class LabDocumentItem {
     required this.details,
     this.attachedFile = 'Document_ISO9001.pdf',
   });
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'subtitle': subtitle,
+        'details': details,
+        'attachedFile': attachedFile,
+      };
+
+  factory LabDocumentItem.fromJson(Map<String, dynamic> json) => LabDocumentItem(
+        title: Map<String, String>.from(json['title']),
+        subtitle: Map<String, String>.from(json['subtitle']),
+        details: Map<String, String>.from(json['details']),
+        attachedFile: json['attachedFile'] ?? 'Document_ISO9001.pdf',
+      );
 }
 
-// نموذج القسم (الشريحة) متعدد اللغات
 class LabSection {
+  String id;
   Map<String, String> title;
   Map<String, String> subtitle;
   Map<String, String> category;
-  IconData icon;
+  int iconCode;
   List<LabDocumentItem> items;
 
   LabSection({
+    required this.id,
     required this.title,
     required this.subtitle,
     required this.category,
-    required this.icon,
+    required this.iconCode,
     required this.items,
   });
+
+  IconData get icon => IconData(iconCode, fontFamily: 'MaterialIcons');
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'category': category,
+        'iconCode': iconCode,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
+
+  factory LabSection.fromJson(Map<String, dynamic> json) => LabSection(
+        id: json['id'],
+        title: Map<String, String>.from(json['title']),
+        subtitle: Map<String, String>.from(json['subtitle']),
+        category: Map<String, String>.from(json['category']),
+        iconCode: json['iconCode'],
+        items: (json['items'] as List).map((e) => LabDocumentItem.fromJson(e)).toList(),
+      );
 }
 
 class MainLabPresentation extends StatefulWidget {
@@ -170,13 +235,46 @@ class MainLabPresentation extends StatefulWidget {
 class _MainLabPresentationState extends State<MainLabPresentation> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
-  late List<LabSection> _sections;
+  List<LabSection> _sections = [];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _sections = [
+    _loadDataFromStorage();
+  }
+
+  // تحميل البيانات المحفوظة من ذاكرة الجهاز أو تهيئة البيانات الافتراضية
+  Future<void> _loadDataFromStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String? savedJson = prefs.getString('lab_gp_iso9001_data');
+
+    if (savedJson != null && savedJson.isNotEmpty) {
+      final List<dynamic> decoded = jsonDecode(savedJson);
+      setState(() {
+        _sections = decoded.map((e) => LabSection.fromJson(e)).toList();
+        _isLoading = false;
+      });
+    } else {
+      _sections = _getDefaultSections();
+      await _saveDataToStorage();
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  // حفظ جميع التعديلات والوثائق في ذاكرة الجهاز الدائمة
+  Future<void> _saveDataToStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String encoded = jsonEncode(_sections.map((e) => e.toJson()).toList());
+    await prefs.setString('lab_gp_iso9001_data', encoded);
+  }
+
+  List<LabSection> _getDefaultSections() {
+    return [
       LabSection(
+        id: 'home',
         title: {
           'ar': 'الصفحة الرئيسية للمخابر',
           'fr': 'Accueil - Laboratoires Génie des Procédés',
@@ -188,7 +286,7 @@ class _MainLabPresentationState extends State<MainLabPresentation> {
           'en': 'Quality Management System ISO 9001',
         },
         category: {'ar': 'الإدارة العامة', 'fr': 'Direction', 'en': 'Management'},
-        icon: Icons.science,
+        iconCode: Icons.science.codePoint,
         items: [
           LabDocumentItem(
             title: {
@@ -211,81 +309,4 @@ class _MainLabPresentationState extends State<MainLabPresentation> {
         ],
       ),
       LabSection(
-        title: {
-          'ar': 'فضاء المهندسين (ISO 9001)',
-          'fr': 'Espace Ingénieurs (ISO 9001)',
-          'en': 'Engineers Space (ISO 9001)',
-        },
-        subtitle: {
-          'ar': 'التأطير التقني، الوثائق، الإيميلات والملاحظات',
-          'fr': 'Encadrement technique, documents, emails et notes',
-          'en': 'Technical supervision, documents, emails & notes',
-        },
-        category: {'ar': 'المهندسون', 'fr': 'Ingénieurs', 'en': 'Engineers'},
-        icon: Icons.engineering,
-        items: [
-          LabDocumentItem(
-            title: {
-              'ar': 'م. بن علي محمد - مهندس رئيسي للمخابر',
-              'fr': 'Ing. Benali Mohamed - Ingénieur Principal',
-              'en': 'Eng. Benali Mohamed - Senior Lab Engineer',
-            },
-            subtitle: {
-              'ar': 'البريد: m.benali@univ-laghouat.dz',
-              'fr': 'Email : m.benali@univ-laghouat.dz',
-              'en': 'Email: m.benali@univ-laghouat.dz',
-            },
-            details: {
-              'ar': 'المسؤول عن معايرة الأجهزة وتطبيق إجراءات ISO 9001 في المخبر 01 و 02.',
-              'fr': 'Responsable de l\'étalonnage et des procédures ISO 9001 (Labo 01 & 02).',
-              'en': 'Responsible for equipment calibration and ISO 9001 procedures (Lab 01 & 02).',
-            },
-            attachedFile: 'Fiche_Poste_Ingenieur_ISO9001.pdf',
-          ),
-        ],
-      ),
-      LabSection(
-        title: {
-          'ar': 'فضاء الأساتذة والأعمال التطبيقية (TP)',
-          'fr': 'Espace Enseignants & Travaux Pratiques (TP)',
-          'en': 'Professors & Practical Works (TP) Space',
-        },
-        subtitle: {
-          'ar': 'برامج الأعمال التطبيقية والوثائق البيداغوجية',
-          'fr': 'Programmes des TP et documents pédagogiques',
-          'en': 'Practical work programs & pedagogical documents',
-        },
-        category: {'ar': 'الأساتذة', 'fr': 'Enseignants', 'en': 'Professors'},
-        icon: Icons.school,
-        items: [
-          LabDocumentItem(
-            title: {
-              'ar': 'د. قاسمي سارة - أستاذة محاضرة',
-              'fr': 'Dr. Kacemi Sara - Maître de Conférences',
-              'en': 'Dr. Kacemi Sara - Associate Professor',
-            },
-            subtitle: {
-              'ar': 'المقياس: عمليات الفصل والانتقال الكتلي',
-              'fr': 'Module : Opérations de Séparation et Transfert de Matière',
-              'en': 'Course: Separation Processes & Mass Transfer',
-            },
-            details: {
-              'ar': 'دليل الأعمال التطبيقية للسنة الثالثة ليسانس هندسة الطرائق.',
-              'fr': 'Polycopié des TP - 3ème année Licence Génie des Procédés.',
-              'en': 'Lab manual for 3rd year BSc in Process Engineering.',
-            },
-            attachedFile: 'Polycopie_TP_Separation.pdf',
-          ),
-        ],
-      ),
-      LabSection(
-        title: {
-          'ar': 'المخابر (Labo 01 - 07 & Labo PFE)',
-          'fr': 'Les Laboratoires (Labo 01 - 07 & PFE)',
-          'en': 'Laboratories (Lab 01 - 07 & PFE)',
-        },
-        subtitle: {
-          'ar': 'Labo 01, 02, 03, 04, 05, 06, 07, Labo PFE',
-          'fr': 'Salles de TP 01 à 07 et Laboratoire PFE',
-          'en': 'Labs 01 to 07 and Graduation Projects Lab (PFE)',
-        },
+        id: 'engineers',
