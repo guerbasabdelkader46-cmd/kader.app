@@ -1,5 +1,5 @@
-name: my_first_app
-description: تطبيق فلاتر الأول من الصفر.
+name: genie_procedes_iso9001
+description: نظام إدارة مخابر هندسة الطرائق وفق معايير ISO 9001.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  shared_preferences: ^2.2.2
 
 flutter:
   uses-material-design: true
